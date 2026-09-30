@@ -1,0 +1,8 @@
+.git
+node_modules
+.npm-cache
+apps/*/dist
+apps/web/.next
+.env
+.env.*
+!.env.example

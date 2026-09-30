@@ -1,0 +1,14 @@
+{
+  "name": "Slotly",
+  "platform": "web",
+  "palette": {
+    "paper": "#f8f9f7",
+    "surface": "#ffffff",
+    "ink": "#182b34",
+    "muted": "#61727a",
+    "primary": "#315c53",
+    "border": "#e3e9e6"
+  },
+  "typography": { "display": "Newsreader", "body": "DM Sans" },
+  "radius": { "control": "9px", "panel": "16px" }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "slotly",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k \"npm run dev -w @slotly/api\" \"npm run dev -w @slotly/web\"",
+    "build": "npm run build -w @slotly/api && npm run build -w @slotly/web",
+    "typecheck": "npm run typecheck -w @slotly/api && npm run typecheck -w @slotly/web",
+    "test": "npm run test -w @slotly/api",
+    "db:generate": "npm run db:generate -w @slotly/api",
+    "db:migrate": "npm run db:migrate -w @slotly/api",
+    "db:seed": "npm run db:seed -w @slotly/api"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

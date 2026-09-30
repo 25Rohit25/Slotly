@@ -1,0 +1,144 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  PROVIDER
+  ADMIN
+}
+
+enum SlotStatus {
+  AVAILABLE
+  BOOKED
+  BLOCKED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+model User {
+  id           String         @id @default(uuid()) @db.Uuid
+  email        String         @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  role         Role           @default(CUSTOMER)
+  isActive     Boolean        @default(true)
+  provider     ProviderProfile?
+  bookings     Booking[]
+  refreshTokens RefreshToken[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+model ProviderProfile {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @unique @db.Uuid
+  businessName String
+  specialty    String
+  bio          String
+  city         String
+  address      String?
+  timezone     String    @default("Asia/Kolkata")
+  isPublished  Boolean   @default(false)
+  user         User      @relation(fields: [userId], references: [id])
+  services     Service[]
+  availability Availability[]
+  slots        Slot[]
+  bookings     Booking[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([city, specialty])
+}
+
+model Availability {
+  id         String          @id @default(uuid()) @db.Uuid
+  providerId String          @db.Uuid
+  dayOfWeek  Int
+  startTime  String
+  endTime    String
+  isActive   Boolean         @default(true)
+  provider   ProviderProfile @relation(fields: [providerId], references: [id])
+
+  @@index([providerId, dayOfWeek])
+}
+
+model Service {
+  id              String          @id @default(uuid()) @db.Uuid
+  providerId      String          @db.Uuid
+  name            String
+  description     String?
+  durationMinutes Int
+  pricePaise      Int
+  isActive        Boolean         @default(true)
+  provider        ProviderProfile @relation(fields: [providerId], references: [id])
+  slots           Slot[]
+  bookings        Booking[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([providerId, isActive])
+}
+
+model Slot {
+  id         String          @id @default(uuid()) @db.Uuid
+  providerId String          @db.Uuid
+  serviceId  String          @db.Uuid
+  startTime  DateTime
+  endTime    DateTime
+  status     SlotStatus      @default(AVAILABLE)
+  provider   ProviderProfile @relation(fields: [providerId], references: [id])
+  service    Service         @relation(fields: [serviceId], references: [id])
+  bookings   Booking[]
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@unique([providerId, startTime, endTime])
+  @@index([providerId, startTime, status])
+  @@index([serviceId, startTime, status])
+}
+
+model Booking {
+  id             String          @id @default(uuid()) @db.Uuid
+  customerId     String          @db.Uuid
+  providerId     String          @db.Uuid
+  serviceId      String          @db.Uuid
+  slotId         String          @db.Uuid
+  status         BookingStatus   @default(CONFIRMED)
+  amountPaise    Int
+  notes          String?
+  idempotencyKey String          @unique @db.Uuid
+  customer       User            @relation(fields: [customerId], references: [id])
+  provider       ProviderProfile @relation(fields: [providerId], references: [id])
+  service        Service         @relation(fields: [serviceId], references: [id])
+  slot           Slot            @relation(fields: [slotId], references: [id])
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([providerId, createdAt])
+  @@index([slotId])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
