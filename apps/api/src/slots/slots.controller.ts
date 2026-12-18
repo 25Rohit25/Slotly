@@ -40,7 +40,7 @@ export class SlotsController {
     if (!isUUID(providerId) || !isUUID(serviceId)) throw new BadRequestException('providerId and serviceId must be UUIDs');
     const where: Prisma.SlotWhereInput = { providerId, serviceId, status: SlotStatus.AVAILABLE, startTime: { gt: new Date() }, provider: { isPublished: true }, service: { isActive: true } };
     if (date) {
-      const provider = await this.prisma.providerProfile.findUnique({ where: { id: providerId }, select: { timezone: true } });
+      const provider = await this.prisma.providerProfile.findFirst({ where: { id: providerId, isPublished: true }, select: { timezone: true } });
       if (!provider) throw new NotFoundException('Provider not found');
       const day = DateTime.fromISO(date, { zone: provider.timezone });
       if (!day.isValid || day.toISODate() !== date) throw new BadRequestException('Use a valid date in YYYY-MM-DD format');
@@ -80,6 +80,7 @@ export class SlotsController {
         cursor = next;
       }
     }
+    if (!data.length) return { created: 0, attempted: 0 };
     try {
       const result = await this.prisma.slot.createMany({ data, skipDuplicates: true });
       return { created: result.count, attempted: data.length };
@@ -93,6 +94,13 @@ export class SlotsController {
     return { success: true };
   }
 
+  @Post('slots/:id/unblock') @ApiBearerAuth() @Protected(Role.PROVIDER)
+  async unblock(@Req() request: AuthRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const result = await this.prisma.slot.updateMany({ where: { id, provider: { userId: request.user.id }, status: SlotStatus.BLOCKED, startTime: { gt: new Date() } }, data: { status: SlotStatus.AVAILABLE } });
+    if (!result.count) throw new ConflictException('Only your upcoming blocked slots can be reopened');
+    return { success: true };
+  }
+
   private async ownedProvider(request: AuthRequest) {
     const provider = await this.prisma.providerProfile.findUnique({ where: { userId: request.user.id } });
     if (!provider) throw new NotFoundException('Create your provider profile first');
@@ -100,7 +108,12 @@ export class SlotsController {
   }
 
   private rethrowOverlap(error: unknown): never {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2004', 'P2010'].includes(error.code)) throw new ConflictException('This time overlaps an existing slot');
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (['P2002', 'P2004', 'P2010'].includes(error.code) || error.meta?.code === '23P01')) {
+      throw new ConflictException('This time overlaps an existing slot');
+    }
+    if (error instanceof Prisma.PrismaClientUnknownRequestError && /23P01|Slot_no_overlap|exclusion constraint/i.test(error.message)) {
+      throw new ConflictException('This time overlaps an existing slot');
+    }
     throw error;
   }
 }
