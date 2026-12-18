@@ -12,7 +12,7 @@ export class BookingsService {
 
   async create(user: AuthUser, dto: CreateBookingDto, key: string) {
     if (user.role !== Role.CUSTOMER) throw new ForbiddenException('Only customer accounts can make bookings');
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) throw new BadRequestException('Idempotency-Key must be a UUID');
+    if (typeof key !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) throw new BadRequestException('Idempotency-Key must be a UUID');
     try {
       return await this.prisma.$transaction(async (tx) => {
         const previous = await tx.booking.findUnique({ where: { idempotencyKey: key }, include: bookingInclude });
