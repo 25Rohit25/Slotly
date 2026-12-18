@@ -9,7 +9,7 @@
 
 ## Booking path
 
-`POST /bookings` authenticates the customer, checks the rate limit, and starts a Prisma interactive transaction. It first looks for a booking with the request key, then executes:
+`POST /bookings` authenticates the customer, enforces a per-user rate limit (`rate:booking:<userId>`, 20/min via an atomic Redis `EVAL` script with in-process fallback), and starts a Prisma interactive transaction. It first looks for a booking with the request key, then executes:
 
 ```sql
 SELECT id FROM "Slot" WHERE id = $1::uuid FOR UPDATE;
@@ -25,7 +25,7 @@ Cancellation locks the same slot row before changing either record. The customer
 
 ## Redis failure
 
-Provider detail cache reads fall back to PostgreSQL. Rate limits fall back to an in-process counter, which protects a single API instance but does not provide a shared limit across replicas during a Redis outage. Booking correctness does not depend on Redis.
+Published provider detail responses (`GET /providers/:id`) are cached under `provider:<id>` for 60 seconds and invalidated on profile or service updates; cache misses or outages fall back to PostgreSQL. Rate limits use an atomic Lua `INCR`/`EXPIRE` script so keys cannot linger without a TTL after a crash, and fall back to an in-process counter that protects a single API instance during a Redis outage (without sharing state across replicas). `GET /health` reports `cache: "ok" | "degraded" | "disabled"` while remaining healthy if PostgreSQL responds. Booking correctness does not depend on Redis.
 
 ## Test
 
