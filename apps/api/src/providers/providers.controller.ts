@@ -2,15 +2,18 @@ import { Body, ConflictException, Controller, Get, NotFoundException, Param, Par
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Prisma, Role } from '@prisma/client';
 import { AuthRequest, Protected } from '../auth/auth.guard';
+import { CacheService } from '../cache/cache.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProviderDto, UpdateProviderDto } from './providers.dto';
 
 const publicSelect = { id: true, businessName: true, specialty: true, bio: true, city: true, address: true, timezone: true, services: { where: { isActive: true }, select: { id: true, name: true, description: true, durationMinutes: true, pricePaise: true } } } as const;
+const PROVIDER_CACHE_TTL_SECONDS = 60;
+const providerCacheKey = (id: string) => `provider:${id}`;
 
 @ApiTags('Providers')
 @Controller('providers')
 export class ProvidersController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly cache: CacheService) {}
 
   @Get()
   async list(@Query('city') city?: string, @Query('specialty') specialty?: string, @Query('q') q?: string, @Query('page') page = '1') {
@@ -33,8 +36,12 @@ export class ProvidersController {
 
   @Get(':id')
   async one(@Param('id', ParseUUIDPipe) id: string) {
+    const cacheKey = providerCacheKey(id);
+    const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
+    if (cached) return cached;
     const provider = await this.prisma.providerProfile.findFirst({ where: { id, isPublished: true }, select: publicSelect });
     if (!provider) throw new NotFoundException('Provider not found');
+    await this.cache.set(cacheKey, provider, PROVIDER_CACHE_TTL_SECONDS);
     return provider;
   }
 
@@ -51,6 +58,8 @@ export class ProvidersController {
   async update(@Req() request: AuthRequest, @Body() dto: UpdateProviderDto) {
     const existing = await this.prisma.providerProfile.findUnique({ where: { userId: request.user.id } });
     if (!existing) throw new NotFoundException('Create your provider profile first');
-    return this.prisma.providerProfile.update({ where: { id: existing.id }, data: dto });
+    const updated = await this.prisma.providerProfile.update({ where: { id: existing.id }, data: dto });
+    await this.cache.del(providerCacheKey(existing.id));
+    return updated;
   }
 }
