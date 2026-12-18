@@ -1,6 +1,14 @@
 import { HttpException, HttpStatus, Injectable, OnModuleDestroy } from '@nestjs/common';
 import Redis from 'ioredis';
 
+const ATOMIC_RATE_LIMIT_SCRIPT = `
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+return count
+`;
+
 @Injectable()
 export class CacheService implements OnModuleDestroy {
   private readonly redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL, { lazyConnect: true, enableOfflineQueue: false, maxRetriesPerRequest: 0, connectTimeout: 500 }) : null;
@@ -39,12 +47,24 @@ export class CacheService implements OnModuleDestroy {
     catch { this.retryAfter = Date.now() + 5000; }
   }
 
+  async status(): Promise<'ok' | 'degraded' | 'disabled'> {
+    if (!this.redis) return 'disabled';
+    const client = await this.client();
+    if (!client) return 'degraded';
+    try {
+      const reply = await client.ping();
+      return reply === 'PONG' ? 'ok' : 'degraded';
+    } catch {
+      this.retryAfter = Date.now() + 5000;
+      return 'degraded';
+    }
+  }
+
   async limit(key: string, max: number, windowSeconds: number): Promise<void> {
     const client = await this.client();
     if (client) {
       try {
-        const count = await client.incr(key);
-        if (count === 1) await client.expire(key, windowSeconds);
+        const count = Number(await client.eval(ATOMIC_RATE_LIMIT_SCRIPT, 1, key, windowSeconds));
         if (count > max) throw new HttpException('Too many requests. Please try again shortly.', HttpStatus.TOO_MANY_REQUESTS);
         return;
       } catch (error) { if (error instanceof HttpException) throw error; this.retryAfter = Date.now() + 5000; }
